@@ -192,4 +192,4 @@ flatpak build-update-repo --gpg-sign="$GPG_KEYID" --prune "$REPO_DIR"
 
 echo "=== Done ==="
 echo "Updated apps: ${APPS_TO_BUILD[*]}"
-echo "Push flatpak-repo/ to codeberg to publish."
+echo "Push flatpak-repo/ to github to publish."

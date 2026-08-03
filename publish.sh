@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build all (or selected) apps into a single flatpak repo for self-hosting on Codeberg Pages.
-# Target repo URL: https://el1lovescomputers.codeberg.page/flatpak-repo/
+# Build all (or selected) apps into a single flatpak repo for self-hosting on GitHub Pages.
+# Target repo URL: https://lalaggi.github.io/flatpak-repo/
 #
 # Usage:
 #   ./publish.sh              # build all apps
@@ -13,7 +13,7 @@
 #   --list            List available apps and exit
 #   --no-sign         Skip GPG signing
 #   --arch ARCH       Build for specific architecture (default: x86_64)
-#   --generate-static-deltas   Generate static deltas (recommended for Codeberg Pages)
+#   --generate-static-deltas   Generate static deltas (recommended for GitHub Pages)
 #   --prune           Remove old versions from the repo
 #
 # Optional GPG signing:
@@ -23,8 +23,8 @@
 #
 # Users install with the public key:
 #   flatpak remote-add --if-not-exists el1-flatpak \
-#     --gpg-import=https://el1lovescomputers.codeberg.page/flatpak-repo/flatpak-repo.pub.asc \
-#     https://el1lovescomputers.codeberg.page/flatpak-repo/
+#     --gpg-import=https://lalaggi.github.io/flatpak-repo/flatpak-repo.pub.asc \
+#     https://lalaggi.github.io/flatpak-repo/
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -155,12 +155,12 @@ flatpak build-update-repo "${UPDATE_ARGS[@]}" "$REPO_DIR"
 
 echo "=== Done ==="
 echo ""
-echo "Push the contents of flatpak-repo/ to the codeberg flatpak-repo repo."
+echo "Push the contents of flatpak-repo/ to the github flatpak-repo repo."
 echo ""
 echo "Install command for users:"
 echo "  flatpak remote-add --if-not-exists el1-flatpak \\"
-echo "    --gpg-import=https://el1lovescomputers.codeberg.page/flatpak-repo/flatpak-repo.pub.asc \\"
-echo "    https://el1lovescomputers.codeberg.page/flatpak-repo/"
+echo "    --gpg-import=https://lalaggi.github.io/flatpak-repo/flatpak-repo.pub.asc \\"
+echo "    https://lalaggi.github.io/flatpak-repo/"
 for name in "${APPS[@]}"; do
     appid="${APP_MANIFEST[$name]}"
     appid="${appid##*/}"
