@@ -1,6 +1,6 @@
 [Flatpak Repo]
 Title=Elli's Flatpak Repo
-Url=https://lalaggi.github.io/flatpak-repo/
+Url=https://lalaggi.github.io/lalaggi-flatpak/
 Homepage=https://github.com/Lalaggi
 Comment=ELI Flatpak repository
 Description=Elli's personal Flatpak repository for GTK apps
