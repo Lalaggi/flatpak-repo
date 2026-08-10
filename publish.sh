@@ -127,7 +127,7 @@ build_and_export() {
     fi
 
     echo "=== Building $name ($manifest) ==="
-    flatpak-builder --force-clean --user --install-deps-from=flathub --share=network \
+    flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
         --arch="$ARCH" "flatpak-build-$name" "$manifest_path"
     flatpak build-export "$REPO_DIR" "flatpak-build-$name" "$ARCH"
     rm -rf "flatpak-build-$name"
