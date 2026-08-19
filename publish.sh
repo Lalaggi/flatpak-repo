@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build all (or selected) apps into a single flatpak repo for self-hosting on GitHub Pages.
-# Target repo URL: https://lalaggi.github.io/lalaggi-flatpak/
+# Target repo URL: https://Lalaggi.gitlab.io/flatpak-repo/
 #
 # Usage:
 #   ./publish.sh              # build all apps
@@ -23,7 +23,7 @@
 #
 # Users install from the .flatpakrepo file (GPG key embedded, no manual import):
 #   flatpak remote-add --if-not-exists el1-flatpak \
-#     https://lalaggi.github.io/lalaggi-flatpak/el1-flatpak.flatpakrepo
+#     https://Lalaggi.gitlab.io/flatpak-repo/el1-flatpak.flatpakrepo
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -158,7 +158,7 @@ echo "Push this directory to the lalaggi-flatpak repo to publish."
 echo ""
 echo "Install command for users (no manual GPG import needed):"
 echo "  flatpak remote-add --if-not-exists el1-flatpak \\"
-echo "    https://lalaggi.github.io/lalaggi-flatpak/el1-flatpak.flatpakrepo"
+echo "    https://Lalaggi.gitlab.io/flatpak-repo/el1-flatpak.flatpakrepo"
 for name in "${APPS[@]}"; do
     appid="${APP_MANIFEST[$name]}"
     appid="${appid##*/}"
