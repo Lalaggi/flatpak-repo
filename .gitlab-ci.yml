@@ -27,7 +27,7 @@ build:
       - flatpak-cache/
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends flatpak flatpak-builder bubblewrap bash python3 git gnupg ca-certificates elfutils desktop-file-utils shared-mime-info patch
+    - apt-get install -y --no-install-recommends flatpak flatpak-builder bubblewrap bash python3 git gnupg ca-certificates elfutils desktop-file-utils shared-mime-info patch librsvg2-common
     # Keep flatpak's user data inside the project dir so it gets cached.
     - export XDG_DATA_HOME="${CI_PROJECT_DIR}/flatpak-data"
     - export XDG_CACHE_HOME="${CI_PROJECT_DIR}/flatpak-cache"
