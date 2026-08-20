@@ -6,7 +6,7 @@
 # `base_url` is where the built repo will be served over HTTPS (no trailing slash).
 # It is used to generate el1-flatpak.flatpakrepo. Override at build time with
 # REPO_URL=https://... ./build.sh
-base_url = "https://flatpak.el1.pages.dev"
+base_url = "https://flatpak.lalaggi.xyz"
 
 # Each app entry:
 #   id       = the Flatpak application id (must match the manifest's "id")
