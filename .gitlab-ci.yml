@@ -54,13 +54,13 @@ build:
         gpg --list-secret-keys --with-colons | awk -F: '/^(sec|grp):/{print $1": "$10}'
         # Trust the key so signing never prompts for confirmation.
         echo "${GPG_KEYID}:6:" | gpg --import-ownertrust
-        # Optional: cache a passphrase into gpg-agent for unattended signing.
+        # Unlock the key once so the agent caches the passphrase; flatpak's
+        # later gpgme signing then works without a (TTY-less) pinentry prompt.
         if [ -n "${GPG_PASSPHRASE:-}" ]; then
-          HEXP="$(printf '%s' "$GPG_PASSPHRASE" | od -An -tx1 | tr -d ' \n')"
-          for kg in $(gpg --list-secret-keys --with-colons "$GPG_KEYID" | awk -F: '/^grp:/{print $10}'); do
-            gpg-connect-agent "PRESET_PASSPHRASE $kg -1 $HEXP" /bye >/dev/null 2>&1 \
-              && echo "[gpg] passphrase preset for $kg" || echo "[gpg] preset FAILED for $kg"
-          done
+          echo "test" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+            --local-user "$GPG_KEYID" --detach-sign -o /dev/null \
+            && echo "[gpg] passphrase cached via loopback sign" \
+            || echo "[gpg] WARNING: loopback sign failed"
         else
           echo "[gpg] GPG_PASSPHRASE not set — signing will prompt/fail"
         fi
