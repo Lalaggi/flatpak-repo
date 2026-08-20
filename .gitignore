@@ -19,3 +19,6 @@ flatpak-build-*/
 # Old state files.
 .last-build
 .lock
+
+# auto-downloaded CI artifact for publishing
+.publish-r2/
