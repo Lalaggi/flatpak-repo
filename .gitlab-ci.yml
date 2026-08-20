@@ -15,6 +15,8 @@ stages:
 # Non-code commits (publish.sh, README, .gitignore) no longer trigger a full rebuild.
 workflow:
   rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: always
     - changes:
         - apps.toml
         - build.sh
