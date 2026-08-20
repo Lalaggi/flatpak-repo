@@ -35,9 +35,9 @@ build:
     - mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
     - flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
     # GPG signing: provide the private key as a CI variable (base64 of the
-    # armored secret key, so multiline values survive CI). The build is forced
-    # to sign and will fail if the key can't be imported, instead of shipping
-    # an unsigned repo.
+    # binary secret key — NOT armored, so it stays under the 8000-char masked
+    # variable limit). The build is forced to sign and will fail if the key
+    # can't be imported, instead of shipping an unsigned repo.
     - |
       if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
         GPG_KEYID="${GPG_KEYID:-15BEFD7494A5643F8006D952AA866B6E5DC676F5}"
