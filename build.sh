@@ -19,7 +19,7 @@
 #   ./build.sh --url https://x.y/z  # override the served URL for the .flatpakrepo file
 #
 # Environment:
-#   GPG_KEYID   signing key (default: B1EAB7259FA1C8748F127216710BA1A16C99D05C)
+#   GPG_KEYID   signing key (default: 15BEFD7494A5643F8006D952AA866B6E5DC676F5)
 #   REPO_URL    served URL (overrides apps.toml base_url)
 #   WORKSPACE_ROOT  parent dir used to resolve local `source` paths (default: parent of this repo)
 set -euo pipefail
@@ -32,7 +32,7 @@ APPS_TOML="$SCRIPT_DIR/apps.toml"
 PUBKEY="$SCRIPT_DIR/flatpak-repo.pub.asc"
 
 ARCH="${ARCH:-x86_64}"
-GPG_KEYID="${GPG_KEYID:-B1EAB7259FA1C8748F127216710BA1A16C99D05C}"
+GPG_KEYID="${GPG_KEYID:-15BEFD7494A5643F8006D952AA866B6E5DC676F5}"
 SIGN="${SIGN:-auto}"          # auto | yes | no
 DELTA=yes
 PRUNE=yes

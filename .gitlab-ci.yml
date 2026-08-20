@@ -34,13 +34,14 @@ build:
     - export XDG_RUNTIME_DIR=/tmp/xdg-runtime
     - mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
     - flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-    # GPG signing: provide the private key as a CI variable (armored, incl.
-    # -----BEGIN PGP PRIVATE KEY BLOCK-----). The build is forced to sign and
-    # will fail if the key can't be imported, instead of shipping an unsigned repo.
+    # GPG signing: provide the private key as a CI variable (base64 of the
+    # armored secret key, so multiline values survive CI). The build is forced
+    # to sign and will fail if the key can't be imported, instead of shipping
+    # an unsigned repo.
     - |
       if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
-        GPG_KEYID="${GPG_KEYID:-B1EAB7259FA1C8748F127216710BA1A16C99D05C}"
-        echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+        GPG_KEYID="${GPG_KEYID:-15BEFD7494A5643F8006D952AA866B6E5DC676F5}"
+        echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
         # Trust the key so signing never prompts for confirmation.
         echo "${GPG_KEYID}:6:" | gpg --import-ownertrust
         # Optional: cache a passphrase into gpg-agent for unattended signing.
