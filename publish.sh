@@ -16,20 +16,24 @@ REPO_DIR="$SCRIPT_DIR/repo"
 target="${1:-}"
 case "$target" in
     r2)
-        : "${R2_ACCOUNT_ID:?set R2_ACCOUNT_ID (Cloudflare account ID)}"
-        : "${R2_BUCKET:?set R2_BUCKET (R2 bucket name)}"
-        : "${R2_ACCESS_KEY_ID:?set R2_ACCESS_KEY_ID}"
-        : "${R2_SECRET_ACCESS_KEY:?set R2_SECRET_ACCESS_KEY}"
-        endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-        export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
-        export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+        # Works two ways:
+        #   (a) Default AWS profile already configured for R2 in
+        #       ~/.aws/config (endpoint) + ~/.aws/credentials (keys).
+        #       Just set R2_BUCKET or rely on the "flatpak-repo" default.
+        #   (b) Explicit overrides via env vars (handy for CI).
+        bucket="${R2_BUCKET:-flatpak-repo}"
+        ep=()
+        if [[ -n "${R2_ACCOUNT_ID:-}" ]]; then
+            ep=(--endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com")
+            [[ -n "${R2_ACCESS_KEY_ID:-}" ]] && export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+            [[ -n "${R2_SECRET_ACCESS_KEY:-}" ]] && export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+        fi
         command -v aws >/dev/null || { echo "Error: aws cli not installed (pip install awscli)." >&2; exit 1; }
-        echo "=== Syncing ./repo -> R2 bucket $R2_BUCKET ==="
-        aws s3 sync "$REPO_DIR/" "s3://${R2_BUCKET}/" \
-            --endpoint-url "$endpoint" \
-            --delete \
-            --cache-control "public, max-age=3600"
-        echo "Done. Point a Cloudflare DNS record at this R2 bucket and enable public access."
+        echo "=== Syncing ./repo -> R2 bucket '$bucket' ==="
+        sync_args=(--delete --cache-control "public, max-age=3600")
+        [[ ${#ep[@]} -gt 0 ]] && sync_args+=("${ep[@]}")
+        aws s3 sync "$REPO_DIR/" "s3://${bucket}/" "${sync_args[@]}"
+        echo "Done. Serve the bucket at its public R2 URL (e.g. https://flatpak.lalaggi.xyz)."
         ;;
     codeberg)
         PAGES_BRANCH="${PAGES_BRANCH:-pages}"
