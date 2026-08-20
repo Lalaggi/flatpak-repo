@@ -19,11 +19,14 @@ variables:
 build:
   stage: build
   image: debian:trixie-slim
+  # Only cache the cheap, useful bits: app source clones (.cache/) and
+  # flatpak's small cache (flatpak-cache/). Do NOT cache flatpak-data/
+  # (the XDG_DATA_HOME SDK/runtime checkout) — it's ~300k files and the
+  # cache upload/download takes longer than just re-pulling the SDK.
   cache:
     key: "${CI_PROJECT_PATH}"
     paths:
       - .cache/
-      - flatpak-data/
       - flatpak-cache/
   before_script:
     - apt-get update
