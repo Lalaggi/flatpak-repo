@@ -38,18 +38,31 @@ build:
     # binary secret key — NOT armored, so it stays under the 8000-char masked
     # variable limit). The build is forced to sign and will fail if the key
     # can't be imported, instead of shipping an unsigned repo.
+    # Diagnostic output (key length / md5 / packets) shows exactly where a
+    # mismatch happens; the md5 of the correct key is e6dd9e09dc36cd0c00d4f3353b3da4c6.
     - |
       if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
         GPG_KEYID="${GPG_KEYID:-15BEFD7494A5643F8006D952AA866B6E5DC676F5}"
-        echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+        echo "[gpg] var set; env length=${#GPG_PRIVATE_KEY} (expect 6600)"
+        printf '%s' "$GPG_PRIVATE_KEY" | base64 -d > /tmp/repo-gpg.key 2>/tmp/b64.err \
+          || { echo "[gpg] base64 -d FAILED:"; cat /tmp/b64.err; exit 2; }
+        echo "[gpg] decoded size=$(wc -c < /tmp/repo-gpg.key) bytes"
+        echo "[gpg] decoded md5=$(md5sum /tmp/repo-gpg.key | cut -d' ' -f1)"
+        echo "[gpg] packet dump:"; gpg --list-packets /tmp/repo-gpg.key 2>&1 | grep -E 'packet|gpg:' | head -8
+        gpg --batch --import /tmp/repo-gpg.key && echo "[gpg] import OK" || { echo "[gpg] import FAILED"; exit 2; }
+        echo "[gpg] secret keys now:"
+        gpg --list-secret-keys --with-colons | awk -F: '/^(sec|grp):/{print $1": "$10}'
         # Trust the key so signing never prompts for confirmation.
         echo "${GPG_KEYID}:6:" | gpg --import-ownertrust
         # Optional: cache a passphrase into gpg-agent for unattended signing.
         if [ -n "${GPG_PASSPHRASE:-}" ]; then
           HEXP="$(printf '%s' "$GPG_PASSPHRASE" | od -An -tx1 | tr -d ' \n')"
           for kg in $(gpg --list-secret-keys --with-colons "$GPG_KEYID" | awk -F: '/^grp:/{print $10}'); do
-            gpg-connect-agent "PRESET_PASSPHRASE $kg -1 $HEXP" /bye >/dev/null 2>&1 || true
+            gpg-connect-agent "PRESET_PASSPHRASE $kg -1 $HEXP" /bye >/dev/null 2>&1 \
+              && echo "[gpg] passphrase preset for $kg" || echo "[gpg] preset FAILED for $kg"
           done
+        else
+          echo "[gpg] GPG_PASSPHRASE not set — signing will prompt/fail"
         fi
         # Sanity check: the secret key must actually be present.
         if ! gpg --list-secret-keys "${GPG_KEYID}" >/dev/null 2>&1; then
