@@ -11,6 +11,18 @@
 stages:
   - build
 
+# Only build when build-relevant files actually change.
+# Non-code commits (publish.sh, README, .gitignore) no longer trigger a full rebuild.
+workflow:
+  rules:
+    - changes:
+        - apps.toml
+        - build.sh
+        - ".gitlab-ci.yml"
+        - "flatpak-repo.pub.asc"
+      when: always
+    - when: never
+
 variables:
   ARCH: x86_64
   # Keep flatpak SDK downloads + app source clones between runs (per-repo cache).
