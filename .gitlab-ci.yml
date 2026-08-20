@@ -27,7 +27,7 @@ build:
       - flatpak-cache/
   before_script:
     - apk update
-    - apk add --no-cache flatpak flatpak-builder bubblewrap python3 git gnupg ca-certificates
+    - apk add --no-cache flatpak flatpak-builder bubblewrap bash python3 git gnupg ca-certificates
     # Keep flatpak's user data inside the project dir so it gets cached.
     - export XDG_DATA_HOME="${CI_PROJECT_DIR}/flatpak-data"
     - export XDG_CACHE_HOME="${CI_PROJECT_DIR}/flatpak-cache"
