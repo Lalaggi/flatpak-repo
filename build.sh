@@ -148,7 +148,9 @@ for line in "${SELECTED[@]}"; do
     rm -rf "$build_dir"
     flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
         --arch="$ARCH" "$build_dir" "$manifest_path"
-    flatpak build-export "$REPO_DIR" "$build_dir" "$ARCH"
+    EXPORT_ARGS=()
+    [[ "$want_sign" == "yes" ]] && EXPORT_ARGS+=(--gpg-sign="$GPG_KEYID")
+    flatpak build-export "${EXPORT_ARGS[@]}" "$REPO_DIR" "$build_dir" "$ARCH"
     rm -rf "$build_dir"
 done
 
