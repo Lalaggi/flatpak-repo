@@ -21,7 +21,7 @@ base_url = "https://flatpak.el1.pages.dev"
 [apps.semitone]
 id = "com.github.lalaggi.semitone"
 git = "https://gitlab.com/Lalaggi/semitone.git"
-ref = "main"
+ref = "master"
 manifest = "pkgs/flatpak/com.github.lalaggi.semitone.json"
 
 [apps.velox]
