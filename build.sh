@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Build a self-hosted Flatpak repository from the apps listed in apps.toml.
+#
+# What it does, in order:
+#   1. For each app: clone/fetch the source and build it with flatpak-builder.
+#   2. Export every build into a single OSTree repo at ./repo.
+#   3. Finalize the repo (optionally GPG-sign, static deltas, prune old builds).
+#   4. Generate el1-flatpak.flatpakrepo (with the public key embedded) for users.
+#
+# The ./repo directory is the thing you publish — it is never committed to git.
+#
+# Usage:
+#   ./build.sh                       # build all apps
+#   ./build.sh --app velox           # build only velox (repeatable)
+#   ./build.sh --no-sign             # skip GPG signing
+#   ./build.sh --sign                # force GPG signing (needs the private key)
+#   ./build.sh --arch aarch64        # build a different architecture
+#   ./build.sh --no-deltas           # skip static deltas (faster, larger downloads)
+#   ./build.sh --url https://x.y/z  # override the served URL for the .flatpakrepo file
+#
+# Environment:
+#   GPG_KEYID   signing key (default: B1EAB7259FA1C8748F127216710BA1A16C99D05C)
+#   REPO_URL    served URL (overrides apps.toml base_url)
+#   WORKSPACE_ROOT  parent dir used to resolve local `source` paths (default: parent of this repo)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="$SCRIPT_DIR/repo"
+CACHE_DIR="$SCRIPT_DIR/.cache"
+WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(dirname "$SCRIPT_DIR")}"
+APPS_TOML="$SCRIPT_DIR/apps.toml"
+PUBKEY="$SCRIPT_DIR/flatpak-repo.pub.asc"
+
+ARCH="${ARCH:-x86_64}"
+GPG_KEYID="${GPG_KEYID:-B1EAB7259FA1C8748F127216710BA1A16C99D05C}"
+SIGN="${SIGN:-auto}"          # auto | yes | no
+DELTA=yes
+PRUNE=yes
+REPO_URL="${REPO_URL:-}"
+BASE_URL=""
+BUILD_APPS=()
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --arch)       ARCH="$2"; shift 2;;
+        --no-sign)    SIGN=no; shift;;
+        --sign)       SIGN=yes; shift;;
+        --no-deltas)  DELTA=no; shift;;
+        --no-prune)   PRUNE=no; shift;;
+        --app)        BUILD_APPS+=("$2"); shift 2;;
+        --url)        REPO_URL="$2"; shift 2;;
+        -h|--help)    sed -n '2,28p' "$0"; exit 0;;
+        *) echo "Unknown option: $1" >&2; exit 1;;
+    esac
+done
+
+command -v flatpak >/dev/null || { echo "Error: flatpak is not installed." >&2; exit 1; }
+command -v flatpak-builder >/dev/null || { echo "Error: flatpak-builder is not installed." >&2; exit 1; }
+command -v python3 >/dev/null || { echo "Error: python3 is required to parse apps.toml." >&2; exit 1; }
+[[ -f "$APPS_TOML" ]] || { echo "Error: $APPS_TOML not found." >&2; exit 1; }
+
+# --- Read apps.toml (emits TAB-separated: name id source ref manifest) ---
+read_apps() {
+    python3 - "$APPS_TOML" <<'PY'
+import tomllib, sys
+d = tomllib.load(open(sys.argv[1], "rb"))
+print(d.get("base_url", ""))
+for name, app in d.get("apps", {}).items():
+    src = app.get("git") or app.get("source") or ""
+    print(f"{name}\t{app.get('id','')}\t{src}\t{app.get('ref','')}\t{app.get('manifest','')}")
+PY
+}
+
+BASE_URL="$(read_apps | head -1)"
+mapfile -t APP_LINES < <(read_apps | tail -n +2)
+
+[[ ${#APP_LINES[@]} -gt 0 ]] || { echo "Error: no apps defined in apps.toml." >&2; exit 1; }
+
+# --- Resolve which apps to build ---
+declare -a SELECTED
+if [[ ${#BUILD_APPS[@]} -gt 0 ]]; then
+    for want in "${BUILD_APPS[@]}"; do
+        hit=0
+        for line in "${APP_LINES[@]}"; do
+            name="${line%%$'\t'*}"
+            [[ "$name" == "$want" ]] && { SELECTED+=("$line"); hit=1; break; }
+        done
+        [[ $hit -eq 1 ]] || { echo "Error: unknown app '$want'." >&2; exit 1; }
+    done
+else
+    SELECTED=("${APP_LINES[@]}")
+fi
+
+mkdir -p "$REPO_DIR" "$CACHE_DIR"
+
+# --- Decide on signing ---
+want_sign=no
+if [[ "$SIGN" == "yes" ]]; then
+    want_sign=yes
+elif [[ "$SIGN" == "auto" ]]; then
+    if [[ -f "$PUBKEY" ]] && gpg --list-keys "$GPG_KEYID" >/dev/null 2>&1; then
+        want_sign=yes
+    fi
+fi
+if [[ "$want_sign" == "yes" && "$SIGN" != "yes" ]]; then
+    echo "GPG key $GPG_KEYID found — signing the repo."
+elif [[ "$want_sign" == "yes" ]]; then
+    echo "GPG signing forced with key $GPG_KEYID."
+else
+    echo "Not GPG-signing (no key in keyring). Users will need --no-gpg-check."
+fi
+
+# --- Prepare a source checkout for one app, print its path ---
+prepare_source() {
+    local name="$1" src="$2" ref="$3"
+    local dir
+    if [[ "$src" == http://* || "$src" == https://* || "$src" == git@* ]]; then
+        dir="$CACHE_DIR/$name"
+        if [[ -d "$dir/.git" ]]; then
+            git -C "$dir" fetch --quiet --force origin
+        else
+            git clone --filter=blob:none --quiet "$src" "$dir"
+        fi
+        if [[ -n "$ref" ]]; then
+            git -C "$dir" checkout --quiet --force "$ref"
+        fi
+    elif [[ -n "$src" ]]; then
+        case "$src" in
+            /*) dir="$src";;
+            *)  dir="$WORKSPACE_ROOT/$src";;
+        esac
+        [[ -d "$dir" ]] || { echo "Error: local source '$src' not found at $dir" >&2; exit 1; }
+    else
+        echo "Error: app '$name' needs a 'git' or 'source' field." >&2; exit 1
+    fi
+    echo "$dir"
+}
+
+# --- Build loop ---
+for line in "${SELECTED[@]}"; do
+    IFS=$'\t' read -r name id src ref manifest <<< "$line"
+    echo "=== Building $name ($id) ==="
+    srcdir="$(prepare_source "$name" "$src" "$ref")"
+    manifest_path="$srcdir/$manifest"
+    [[ -f "$manifest_path" ]] || { echo "Error: manifest not found at $manifest_path" >&2; exit 1; }
+
+    build_dir="$CACHE_DIR/build-$name"
+    rm -rf "$build_dir"
+    flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
+        --arch="$ARCH" "$build_dir" "$manifest_path"
+    flatpak build-export "$REPO_DIR" "$build_dir" "$ARCH"
+    rm -rf "$build_dir"
+done
+
+# --- Finalize the OSTree repo ---
+echo "=== Finalizing repo ==="
+UPDATE_ARGS=()
+[[ "$want_sign" == "yes" ]] && UPDATE_ARGS+=(--gpg-sign="$GPG_KEYID")
+[[ "$DELTA" == "yes" ]] && UPDATE_ARGS+=(--generate-static-deltas)
+[[ "$PRUNE" == "yes" ]] && UPDATE_ARGS+=(--prune)
+flatpak build-update-repo "${UPDATE_ARGS[@]}" "$REPO_DIR"
+
+# --- Generate the install file ---
+URL="${REPO_URL:-$BASE_URL}"
+if [[ -z "$URL" ]]; then
+    echo "Warning: no base URL set (apps.toml base_url or --url). Using placeholder." >&2
+    URL="https://CHANGE-ME.example.com"
+fi
+URL="${URL%/}"
+
+GPGVERIFY=false
+GPGKEY_LINE=""
+if [[ "$want_sign" == "yes" ]]; then
+    GPGVERIFY=true
+    GPGKEY_B64="$(gpg --dearmor < "$PUBKEY" | base64 -w0)"
+    GPGKEY_LINE="GPGKey=$GPGKEY_B64"
+fi
+
+cat > "$REPO_DIR/el1-flatpak.flatpakrepo" <<EOF
+[Flatpak Repo]
+Title=Elli's Flatpak Repo
+Url=$URL/
+Homepage=https://gitlab.com/Lalaggi
+Comment=ELI Flatpak repository
+Description=Elli's personal Flatpak repository
+GPGVerify=$GPGVERIFY
+$GPGKEY_LINE
+EOF
+
+cp -f "$PUBKEY" "$REPO_DIR/flatpak-repo.pub.asc"
+
+echo "=== Done ==="
+echo "Built repo at: $REPO_DIR"
+echo "Install file:   $REPO_DIR/el1-flatpak.flatpakrepo"
+echo ""
+echo "Users install with:"
+echo "  flatpak remote-add --if-not-exists el1-flatpak $URL/el1-flatpak.flatpakrepo"
+for line in "${SELECTED[@]}"; do
+    IFS=$'\t' read -r name id _ <<< "$line"
+    echo "  flatpak install el1-flatpak $id"
+done
+echo ""
+echo "Publish it with: ./publish.sh r2   (or: ./publish.sh codeberg)"

@@ -1,0 +1,49 @@
+# Flatpak repo configuration
+#
+# Single source of truth for what gets built and where the repo is served from.
+# Edit this file to add/remove apps — no need to touch build.sh or publish.sh.
+#
+# `base_url` is where the built repo will be served over HTTPS (no trailing slash).
+# It is used to generate el1-flatpak.flatpakrepo. Override at build time with
+# REPO_URL=https://... ./build.sh
+base_url = "https://flatpak.el1.pages.dev"
+
+# Each app entry:
+#   id       = the Flatpak application id (must match the manifest's "id")
+#   git      = HTTPS/SSH clone URL of the source repo (used in CI / clean builds)
+#              OR `source` = a local path relative to the workspace root
+#              (e.g. "../semitone") for instant local rebuilds without cloning.
+#   ref      = branch/tag/commit to build (optional; defaults to the repo's default branch)
+#   manifest = path to the flatpak manifest inside the source repo
+#
+# To add an app, copy a block below and fill in the four fields.
+
+[apps.semitone]
+id = "com.github.lalaggi.semitone"
+git = "https://gitlab.com/Lalaggi/semitone.git"
+ref = "main"
+manifest = "pkgs/flatpak/com.github.lalaggi.semitone.json"
+
+[apps.velox]
+id = "com.github.lalaggi.velox"
+git = "https://gitlab.com/Lalaggi/velox.git"
+ref = "main"
+manifest = "pkgs/flatpak/com.github.lalaggi.velox.json"
+
+[apps.ariagui]
+id = "com.github.lalaggi.ariagui"
+git = "https://gitlab.com/Lalaggi/ariagui.git"
+ref = "main"
+manifest = "pkgs/flatpak/com.github.lalaggi.ariagui.json"
+
+[apps.streamline]
+id = "com.github.lalaggi.streamline"
+git = "https://gitlab.com/Lalaggi/Streamline.git"
+ref = "main"
+manifest = "pkgs/flatpak/com.github.lalaggi.streamline.json"
+
+[apps.wayclicker]
+id = "com.github.lalaggi.wayclicker"
+git = "https://gitlab.com/Lalaggi/WayClicker.git"
+ref = "main"
+manifest = "pkgs/flatpak/com.github.lalaggi.wayclicker.json"

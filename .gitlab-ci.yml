@@ -1,12 +1,70 @@
-pages:
-  stage: deploy
+# Build the Flatpak repo on the local podman-backed GitLab runner.
+#
+# Runner: "local-podman-flatpak-repo" (privileged, podman executor).
+# This job only BUILDS ./repo and stores it as a pipeline artifact.
+# Publish it yourself afterwards:
+#   - download the artifact, then ./publish.sh r2   (or ./publish.sh codeberg)
+#   - or add a publish stage later (see README.md).
+#
+# Triggers on every push. The artifact is kept 1 week.
+
+stages:
+  - build
+
+variables:
+  ARCH: x86_64
+  # Keep flatpak SDK downloads + app source clones between runs (per-repo cache).
+  GIT_STRATEGY: clone
+
+build:
+  stage: build
   image: alpine:3.20
-  script:
-    - mkdir -p public
-    - tar -cf - --exclude='./.git' --exclude='./.gitlab-ci.yml' --exclude='./public' . | tar -xf - -C public
-  artifacts:
+  cache:
+    key: "${CI_PROJECT_PATH}"
     paths:
-      - public
-    expire_in: 7 days
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "pages"'
+      - .cache/
+      - flatpak-data/
+      - flatpak-cache/
+  before_script:
+    - apk update
+    - apk add --no-cache flatpak flatpak-builder bubblewrap python3 git gnupg ca-certificates
+    # Keep flatpak's user data inside the project dir so it gets cached.
+    - export XDG_DATA_HOME="${CI_PROJECT_DIR}/flatpak-data"
+    - export XDG_CACHE_HOME="${CI_PROJECT_DIR}/flatpak-cache"
+    - export XDG_RUNTIME_DIR=/tmp/xdg-runtime
+    - mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
+    - flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+    # GPG signing: provide the private key as a CI variable (armored, incl.
+    # -----BEGIN PGP PRIVATE KEY BLOCK-----). The build is forced to sign and
+    # will fail if the key can't be imported, instead of shipping an unsigned repo.
+    - |
+      if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
+        GPG_KEYID="${GPG_KEYID:-B1EAB7259FA1C8748F127216710BA1A16C99D05C}"
+        echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+        # Trust the key so signing never prompts for confirmation.
+        echo "${GPG_KEYID}:6:" | gpg --import-ownertrust
+        # Optional: cache a passphrase into gpg-agent for unattended signing.
+        if [ -n "${GPG_PASSPHRASE:-}" ]; then
+          HEXP="$(printf '%s' "$GPG_PASSPHRASE" | od -An -tx1 | tr -d ' \n')"
+          for kg in $(gpg --list-secret-keys --with-colons "$GPG_KEYID" | awk -F: '/^grp:/{print $10}'); do
+            gpg-connect-agent "PRESET_PASSPHRASE $kg -1 $HEXP" /bye >/dev/null 2>&1 || true
+          done
+        fi
+        # Sanity check: the secret key must actually be present.
+        if ! gpg --list-secret-keys "${GPG_KEYID}" >/dev/null 2>&1; then
+          echo "Error: GPG_PRIVATE_KEY imported but secret key ${GPG_KEYID} not found." >&2
+          exit 1
+        fi
+        echo "GPG key ${GPG_KEYID} imported — forcing signed build."
+        export SIGN=yes
+        export GPG_KEYID
+      else
+        echo "Note: GPG_PRIVATE_KEY not set — building UNSIGNED. Set it to sign."
+      fi
+  script:
+    - ./build.sh --arch "$ARCH"
+  artifacts:
+    name: "flatpak-repo-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - repo/
+    expire_in: 1 week
