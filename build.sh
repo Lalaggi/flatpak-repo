@@ -5,7 +5,7 @@
 #   1. For each app: clone/fetch the source and build it with flatpak-builder.
 #   2. Export every build into a single OSTree repo at ./repo.
 #   3. Finalize the repo (optionally GPG-sign, static deltas, prune old builds).
-#   4. Generate el1-flatpak.flatpakrepo (with the public key embedded) for users.
+#   4. Generate lalaggi-flatpak.flatpakrepo (with the public key embedded) for users.
 #
 # The ./repo directory is the thing you publish — it is never committed to git.
 #
@@ -178,13 +178,13 @@ if [[ "$want_sign" == "yes" ]]; then
     GPGKEY_LINE="GPGKey=$GPGKEY_B64"
 fi
 
-cat > "$REPO_DIR/el1-flatpak.flatpakrepo" <<EOF
+cat > "$REPO_DIR/lalaggi-flatpak.flatpakrepo" <<EOF
 [Flatpak Repo]
-Title=Elli's Flatpak Repo
+Title=Lalaggi Flatpak Repo
 Url=$URL/
 Homepage=https://gitlab.com/Lalaggi
-Comment=ELI Flatpak repository
-Description=Elli's personal Flatpak repository
+Comment=Lalaggi Flatpak repository
+Description=Lalaggi's personal Flatpak repository
 GPGVerify=$GPGVERIFY
 $GPGKEY_LINE
 EOF
@@ -193,13 +193,13 @@ cp -f "$PUBKEY" "$REPO_DIR/flatpak-repo.pub.asc"
 
 echo "=== Done ==="
 echo "Built repo at: $REPO_DIR"
-echo "Install file:   $REPO_DIR/el1-flatpak.flatpakrepo"
+echo "Install file:   $REPO_DIR/lalaggi-flatpak.flatpakrepo"
 echo ""
 echo "Users install with:"
-echo "  flatpak remote-add --if-not-exists el1-flatpak $URL/el1-flatpak.flatpakrepo"
+echo "  flatpak remote-add --if-not-exists lalaggi-flatpak $URL/lalaggi-flatpak.flatpakrepo"
 for line in "${SELECTED[@]}"; do
     IFS=$'\t' read -r name id _ <<< "$line"
-    echo "  flatpak install el1-flatpak $id"
+    echo "  flatpak install lalaggi-flatpak $id"
 done
 echo ""
 echo "Publish it with: ./publish.sh r2   (or: ./publish.sh codeberg)"

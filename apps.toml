@@ -4,7 +4,7 @@
 # Edit this file to add/remove apps — no need to touch build.sh or publish.sh.
 #
 # `base_url` is where the built repo will be served over HTTPS (no trailing slash).
-# It is used to generate el1-flatpak.flatpakrepo. Override at build time with
+# It is used to generate lalaggi-flatpak.flatpakrepo. Override at build time with
 # REPO_URL=https://... ./build.sh
 base_url = "https://flatpak.lalaggi.xyz"
 

@@ -1,4 +1,4 @@
-# el1-flatpak — self-hosted Flatpak repo
+# lalaggi-flatpak — self-hosted Flatpak repo
 
 A maintainable, from-scratch rebuild of a personal Flatpak repository. It builds
 a handful of apps from their source repos and produces a static OSTree repo you
@@ -51,14 +51,14 @@ Then rebuild. That's it.
 
 GPG signing is automatic if your keyring has the repo key; otherwise the repo is
 built unsigned (users pass `--no-gpg-check`). Force/disable with `--sign` /
-`--no-sign`. The generated install file lands at `repo/el1-flatpak.flatpakrepo`.
+`--no-sign`. The generated install file lands at `repo/lalaggi-flatpak.flatpakrepo`.
 
 ## Publish
 
 ### Cloudflare R2 (recommended)
 
 1. Make an R2 bucket, enable **public access**, and point a Cloudflare DNS record
-   at it (e.g. `flatpak.el1.pages.dev`).
+   at it (e.g. `flatpak.lalaggi.xyz`).
 2. Set `base_url` in `apps.toml` to that URL, then:
 
 ```bash
@@ -81,9 +81,9 @@ The repo's `pages` branch is served by Codeberg Pages. Publish with:
 ## Install (for users)
 
 ```bash
-flatpak remote-add --if-not-exists el1-flatpak \
-  https://flatpak.el1.pages.dev/el1-flatpak.flatpakrepo
-flatpak install el1-flatpak com.github.lalaggi.velox
+flatpak remote-add --if-not-exists lalaggi-flatpak \
+  https://flatpak.lalaggi.xyz/lalaggi-flatpak.flatpakrepo
+flatpak install lalaggi-flatpak com.github.lalaggi.velox
 ```
 
 If the repo is unsigned, add `--no-gpg-check` to the `remote-add` command.

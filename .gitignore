@@ -10,7 +10,7 @@ flatpak-build-*/
 /.publish/
 
 # Generated install file (recreated by build.sh).
-/el1-flatpak.flatpakrepo
+/lalaggi-flatpak.flatpakrepo
 
 # CI cache directories (only created when XDG_*_HOME point here).
 /flatpak-data/
