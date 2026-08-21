@@ -122,7 +122,7 @@ prepare_source() {
             git clone --filter=blob:none --quiet "$src" "$dir"
         fi
         if [[ -n "$ref" ]]; then
-            git -C "$dir" checkout --quiet --force "$ref"
+            git -C "$dir" checkout --quiet --force "origin/$ref"
         fi
     elif [[ -n "$src" ]]; then
         case "$src" in

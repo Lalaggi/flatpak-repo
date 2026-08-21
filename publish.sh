@@ -36,9 +36,9 @@ case "$target" in
         fi
         command -v aws >/dev/null || { echo "Error: aws cli not installed (pip install awscli)." >&2; exit 1; }
         echo "=== Syncing $SRC_REPO -> R2 bucket '$bucket' ==="
-        sync_args=(--delete --cache-control "public, max-age=3600")
+        sync_args=(--delete --no-progress --cache-control "public, max-age=3600")
         [[ ${#ep[@]} -gt 0 ]] && sync_args+=("${ep[@]}")
-        aws s3 sync "$SRC_REPO/" "s3://${bucket}/" --size-only "${sync_args[@]}"
+        aws s3 sync "$SRC_REPO/" "s3://${bucket}/" "${sync_args[@]}"
         echo "Done. Serve the bucket at its public R2 URL (e.g. https://flatpak.lalaggi.xyz)."
         ;;
     codeberg)
