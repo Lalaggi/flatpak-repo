@@ -27,6 +27,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$SCRIPT_DIR/repo"
 CACHE_DIR="$SCRIPT_DIR/.cache"
+# Persistent cache dirs — respect CI variables if set (flatpak-data, etc.).
+# Fall back to local defaults for plain `./build.sh` usage.
+FLATPAK_BUILDER_STATE="${FLATPAK_BUILDER_STATE:-$SCRIPT_DIR/.flatpak-builder}"
+CCACHE_DIR="${CCACHE_DIR:-$SCRIPT_DIR/ccache}"
+CARGO_HOME="${CARGO_HOME:-$SCRIPT_DIR/cargo-home}"
+PIP_CACHE_DIR="${PIP_CACHE_DIR:-$SCRIPT_DIR/pip-cache}"
 WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(dirname "$SCRIPT_DIR")}"
 APPS_TOML="$SCRIPT_DIR/apps.toml"
 PUBKEY="$SCRIPT_DIR/flatpak-repo.pub.asc"
@@ -91,7 +97,16 @@ else
     SELECTED=("${APP_LINES[@]}")
 fi
 
-mkdir -p "$REPO_DIR" "$CACHE_DIR"
+mkdir -p "$REPO_DIR" "$CACHE_DIR" "$FLATPAK_BUILDER_STATE" "$CCACHE_DIR" "$CARGO_HOME" "$PIP_CACHE_DIR"
+# Prime ccache limits (CI also does this, but local builds benefit).
+if command -v ccache >/dev/null 2>&1; then
+    ccache --max-size=2G >/dev/null 2>&1 || true
+fi
+# Ensure cargo cache dir is visible to flatpak-builder sandbox.
+# We use a bind-mount via --bind-mount if available; otherwise the
+# manifests' CARGO_HOME inside the sandbox is patched to a host path
+# that flatpak-builder exposes (see patch_manifest below).
+export CCACHE_DIR CARGO_HOME PIP_CACHE_DIR
 
 # --- Decide on signing ---
 want_sign=no
@@ -136,6 +151,72 @@ prepare_source() {
     echo "$dir"
 }
 
+# --- Helpers for manifest patching (cargo cache, broken ccache property) ---
+# Patch a manifest on-the-fly so CARGO_HOME points at the persistent host
+# cache. We copy the manifest to $CACHE_DIR/manifest-$name.json, sed-patch it,
+# and return the patched path. Also strip the deprecated per-module "ccache"
+# key that triggers the warning "Unknown property ccache for type BuilderOptions".
+patch_manifest() {
+    local src_manifest="$1" name="$2" out patched=0
+    out="$CACHE_DIR/manifest-$name.json"
+    # Use python to safely rewrite CARGO_HOME and remove ccache keys.
+    # The patched manifest stays in $CACHE_DIR but we must fix relative
+    # `path: ../../` sources — those are relative to the manifest's directory.
+    # We resolve them to absolute $srcdir/base so flatpak-builder still finds them.
+    python3 - "$src_manifest" "$out" "$CARGO_HOME" "$name" <<'PY'
+import json, sys, os
+src, dst, cargo_home, name = sys.argv[1:5]
+srcdir = os.path.dirname(os.path.dirname(os.path.dirname(src)))  # pkgs/flatpak -> srcdir
+# Actually src = /.../.cache/<name>/pkgs/flatpak/<id>.json, parent x3 = .cache/<name>
+# We'll compute srcdir from known layout: manifest lives at $srcdir/$rel_manifest
+with open(src) as f:
+    data = json.load(f)
+patched = False
+for m in data.get("modules", []):
+    if isinstance(m, dict):
+        bo = m.get("build-options")
+        if bo and "ccache" in bo:
+            bo.pop("ccache", None)
+            patched = True
+        sources = m.get("sources", [])
+        for s in sources:
+            if isinstance(s, dict) and s.get("type") == "dir" and s.get("path") == "../../":
+                # Make absolute so patched manifest in $CACHE_DIR still works
+                s["path"] = srcdir
+                patched = True
+if cargo_home and name in ("streamline", "wayclicker"):
+    for m in data.get("modules", []):
+        if isinstance(m, dict) and m.get("name") == name:
+            if "build-options" not in m:
+                m["build-options"] = {}
+            if "env" not in m["build-options"]:
+                m["build-options"]["env"] = {}
+            if m["build-options"]["env"].get("CARGO_HOME") != "/run/host/cargo-home":
+                m["build-options"]["env"]["CARGO_HOME"] = "/run/host/cargo-home"
+                m["build-options"]["env"]["RUSTUP_HOME"] = "/run/host/rustup-home"
+                patched = True
+            if "build-args" not in m["build-options"]:
+                m["build-options"]["build-args"] = []
+            if "--share=network" not in m["build-options"]["build-args"]:
+                m["build-options"]["build-args"].append("--share=network")
+                patched = True
+if patched:
+    with open(dst, "w") as out:
+        json.dump(data, out, indent=4)
+else:
+    # No changes — let caller use original manifest
+    os.remove(dst) if os.path.exists(dst) else None
+    sys.exit(2)
+PY
+    rc=$?
+    if [[ $rc -eq 0 && -f "$out" ]]; then
+        echo "$out"
+    else
+        # No patch needed — use original
+        echo "$src_manifest"
+    fi
+}
+
 # --- Build loop (version = git commit, skip if already built) ---
 for line in "${SELECTED[@]}"; do
     IFS=$'\t' read -r name id src ref manifest <<< "$line"
@@ -143,6 +224,16 @@ for line in "${SELECTED[@]}"; do
     srcdir="$(prepare_source "$name" "$src" "$ref")"
     manifest_path="$srcdir/$manifest"
     [[ -f "$manifest_path" ]] || { echo "Error: manifest not found at $manifest_path" >&2; exit 1; }
+
+    # Optionally patch manifest for persistent cargo cache
+    if [[ "$manifest_path" == *.json ]]; then
+        patched="$(patch_manifest "$manifest_path" "$name")"
+        # Use patched manifest if it was created
+        if [[ -f "$patched" ]]; then
+            manifest_path="$patched"
+            echo "[patch] using patched manifest $patched"
+        fi
+    fi
 
     cur_sha="$(git -C "$srcdir" rev-parse HEAD 2>/dev/null || echo "")"
     cur_short="${cur_sha:0:12}"
@@ -164,9 +255,16 @@ for line in "${SELECTED[@]}"; do
 
     build_dir="$CACHE_DIR/build-$name"
     rm -rf "$build_dir"
-    flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
-        --ccache \
-        --arch="$ARCH" "$build_dir" "$manifest_path"
+    # flatpak-builder args: use persistent --state-dir, ccache, and bind-mount
+    # cargo-home into the sandbox for Rust apps. This avoids re-downloading crates.
+    BUILDER_ARGS=(--force-clean --user --install-deps-from=flathub --disable-rofiles-fuse --ccache --state-dir="$FLATPAK_BUILDER_STATE" --arch="$ARCH")
+    # Bind-mount persistent cargo cache into sandbox (flatpak-builder 1.4+ supports --bind-mount)
+    if [[ -d "$CARGO_HOME" ]] && flatpak-builder --help 2>&1 | grep -q "bind-mount"; then
+        BUILDER_ARGS+=(--bind-mount="/run/host/cargo-home=$CARGO_HOME")
+        mkdir -p "$CARGO_HOME/../rustup-home"
+        BUILDER_ARGS+=(--bind-mount="/run/host/rustup-home=$CARGO_HOME/../rustup-home")
+    fi
+    flatpak-builder "${BUILDER_ARGS[@]}" "$build_dir" "$manifest_path"
     EXPORT_ARGS=()
     [[ "$want_sign" == "yes" ]] && EXPORT_ARGS+=(--gpg-sign="$GPG_KEYID")
     flatpak build-export "${EXPORT_ARGS[@]}" "$REPO_DIR" "$build_dir" "$ARCH"

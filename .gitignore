@@ -15,6 +15,12 @@ flatpak-build-*/
 # CI cache directories (only created when XDG_*_HOME point here).
 /flatpak-data/
 /flatpak-cache/
+/ccache/
+/cargo-home/
+/cargo-target/
+/pip-cache/
+/apt-cache/
+/.flatpak-builder/
 
 # Old state files.
 .last-build

@@ -27,30 +27,69 @@ workflow:
 
 variables:
   ARCH: x86_64
-  # Keep flatpak SDK downloads + app source clones between runs (per-repo cache).
-  GIT_STRATEGY: clone
+  # Persistent cache dirs — all live inside $CI_PROJECT_DIR so they are cached.
+  # For the local podman runner cache is local FS (no S3 upload), so caching
+  # flatpak-data (SDK, ~2 GB / 300k files) IS faster than re-downloading.
+  XDG_DATA_HOME: "${CI_PROJECT_DIR}/flatpak-data"
+  XDG_CACHE_HOME: "${CI_PROJECT_DIR}/flatpak-cache"
+  CCACHE_DIR: "${CI_PROJECT_DIR}/ccache"
+  CARGO_HOME: "${CI_PROJECT_DIR}/cargo-home"
+  CARGO_TARGET_DIR: "${CI_PROJECT_DIR}/cargo-target"
+  PIP_CACHE_DIR: "${CI_PROJECT_DIR}/pip-cache"
+  FLATPAK_BUILDER_STATE: "${CI_PROJECT_DIR}/.flatpak-builder"
+  GIT_STRATEGY: fetch
+  GIT_DEPTH: 50
+
+# Default cache — keyed per SDK version + arch. Fallback to generic key so
+# a new SDK still reuses old app clones / ccache / cargo.
+cache:
+  key: "${CI_PROJECT_PATH}-${ARCH}-sdk50"
+  fallback_keys:
+    - "${CI_PROJECT_PATH}-${ARCH}"
+    - "${CI_PROJECT_PATH}"
+  paths:
+    - .cache/                 # app git clones (prepare_source)
+    - flatpak-cache/          # flatpak's $XDG_CACHE_HOME (ostree metadata cache)
+    - flatpak-data/           # $XDG_DATA_HOME — SDK + runtimes (the big win, local runner only)
+    - .flatpak-builder/       # flatpak-builder downloads + per-app build cache (aria2 tarball etc.)
+    - ccache/                 # ccache for C/C++ (aria2, semitone Vala/C)
+    - cargo-home/             # cargo registry + git (rust: streamline, wayclicker)
+    - pip-cache/              # pip wheels (velox / yt-dlp)
+    - repo/                   # OSTree repo itself — enables skip-if-unchanged in build.sh
+    - apt-cache/              # apt archives (avoids re-downloading .deb each job)
+  # Keep cache even if job fails — next run still benefits.
+  when: always
+  policy: pull-push
 
 build:
   stage: build
+  # --- OPTION A: fast path — use a prebuilt builder image (no apt-get).
+  # Build it once locally:  podman build -f .gitlab/builder.Dockerfile -t registry.gitlab.com/lalaggi/flatpak-repo/builder:trixie
+  # podman push registry.gitlab.com/lalaggi/flatpak-repo/builder:trixie
+  # Then uncomment the next line and delete the apt-get block in before_script below.
+  # image: registry.gitlab.com/lalaggi/flatpak-repo/builder:trixie
+  # --- OPTION B: vanilla debian + apt (slower, but no registry needed)
   image: debian:trixie-slim
-  # Only cache the cheap, useful bits: app source clones (.cache/) and
-  # flatpak's small cache (flatpak-cache/). Do NOT cache flatpak-data/
-  # (the XDG_DATA_HOME SDK/runtime checkout) — it's ~300k files and the
-  # cache upload/download takes longer than just re-pulling the SDK.
-  cache:
-    key: "${CI_PROJECT_PATH}"
-    paths:
-      - .cache/
-      - flatpak-cache/
   before_script:
+    # ---- Apt cache: keep /var/cache/apt/archives inside the job cache ----
+    - mkdir -p apt-cache/archives "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp/xdg-runtime "$CCACHE_DIR" "$CARGO_HOME" "$PIP_CACHE_DIR" .flatpak-builder
+    - if [ -d apt-cache/archives ] && [ "$(ls -A apt-cache/archives 2>/dev/null)" ]; then
+        echo "[apt] restoring archives from cache";
+        cp -n apt-cache/archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true;
+      fi
     - apt-get update
     - apt-get install -y --no-install-recommends flatpak flatpak-builder bubblewrap bash python3 git gnupg ca-certificates elfutils desktop-file-utils shared-mime-info patch librsvg2-common ccache
+    - mkdir -p /var/cache/apt/archives && cp -n /var/cache/apt/archives/*.deb apt-cache/archives/ 2>/dev/null || true
     # Keep flatpak's user data inside the project dir so it gets cached.
-    - export XDG_DATA_HOME="${CI_PROJECT_DIR}/flatpak-data"
-    - export XDG_CACHE_HOME="${CI_PROJECT_DIR}/flatpak-cache"
+    - export XDG_DATA_HOME XDG_CACHE_HOME CCACHE_DIR CARGO_HOME PIP_CACHE_DIR
     - export XDG_RUNTIME_DIR=/tmp/xdg-runtime
-    - mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
+    - mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" "$CCACHE_DIR" "$CARGO_HOME" "$PIP_CACHE_DIR"
+    - ccache --max-size=2G 2>/dev/null || true
+    - ccache --zero-stats 2>/dev/null || true
     - flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+    # Prefetch SDK if already cached, otherwise --install-deps-from=flathub will fetch once and then stay cached via flatpak-data.
+    - flatpak --user install -y --noninteractive flathub org.gnome.Sdk//50 org.gnome.Platform//50 org.freedesktop.Sdk.Extension.rust-stable//25.08 2>&1 | tail -20 || echo "[flatpak] SDK prefetch failed — will fetch on demand"
+    - flatpak --user list | head -20
     # GPG signing: provide the private key as a CI variable (base64 of the
     # binary secret key — NOT armored, so it stays under the 8000-char masked
     # variable limit). The build is forced to sign and will fail if the key
@@ -89,13 +128,27 @@ build:
         echo "GPG key ${GPG_KEYID} imported — forcing signed build."
         export SIGN=yes
         export GPG_KEYID
+        echo "SIGN=yes" >> build.env
+        echo "GPG_KEYID=${GPG_KEYID}" >> build.env
       else
         echo "Note: GPG_PRIVATE_KEY not set — building UNSIGNED. Set it to sign."
       fi
+      # Ensure build.env exists for dotenv report
+      touch build.env
   script:
     - ./build.sh --arch "$ARCH"
+    - ccache --show-stats || true
+    - du -sh ccache cargo-home pip-cache .flatpak-builder/downloads 2>/dev/null || true
+    - flatpak --user list | head -20
+  after_script:
+    - ccache --show-stats || true
   artifacts:
     name: "flatpak-repo-${CI_COMMIT_SHORT_SHA}"
     paths:
       - repo/
     expire_in: 1 week
+    reports:
+      dotenv: build.env
+  # Propagate GPG SIGN flag from before_script to script via dotenv (GitLab otherwise loses `export SIGN=yes`).
+  # Workaround: write SIGN to build.env in before_script.
+  # (The GPG block now also does: echo "SIGN=yes" >> build.env)
