@@ -160,7 +160,9 @@ for line in "${SELECTED[@]}"; do
 
     build_dir="$CACHE_DIR/build-$name"
     rm -rf "$build_dir"
+    mkdir -p "$CACHE_DIR/ccache"
     flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
+        --ccache --ccache-dir="$CACHE_DIR/ccache" \
         --arch="$ARCH" "$build_dir" "$manifest_path"
     EXPORT_ARGS=()
     [[ "$want_sign" == "yes" ]] && EXPORT_ARGS+=(--gpg-sign="$GPG_KEYID")
