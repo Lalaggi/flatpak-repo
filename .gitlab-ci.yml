@@ -30,11 +30,13 @@ variables:
   # Persistent dirs — flatpak SDK is on a host-mounted volume (not in
   # GitLab cache) because it is 300k files / ~2GB and tar would be slower
   # than re-pulling. Runner mounts:
-  #   /home/elilovescomputers/flatpak-data-cache -> $CI_PROJECT_DIR/flatpak-data
-  #   /home/elilovescomputers/flatpak-cache-cache -> $CI_PROJECT_DIR/flatpak-cache
+  #   /home/elilovescomputers/flatpak-data-cache -> /flatpak-data
+  #   /home/elilovescomputers/flatpak-cache-cache -> /flatpak-cache
   # See ~/.gitlab-runner/config.toml volumes for local-podman-flatpak-repo.
-  XDG_DATA_HOME: "${CI_PROJECT_DIR}/flatpak-data"
-  XDG_CACHE_HOME: "${CI_PROJECT_DIR}/flatpak-cache"
+  XDG_DATA_HOME: "/flatpak-data"
+  XDG_CACHE_HOME: "/flatpak-cache"
+  # Keep project-local caches in $CI_PROJECT_DIR so they are cached via GitLab cache tar.
+  GIT_CLEAN_FLAGS: -ffdx -e .cache/ -e .flatpak-builder/ -e ccache/ -e cargo-home/ -e pip-cache/ -e apt-cache/ -e repo/
   CCACHE_DIR: "${CI_PROJECT_DIR}/ccache"
   CARGO_HOME: "${CI_PROJECT_DIR}/cargo-home"
   CARGO_TARGET_DIR: "${CI_PROJECT_DIR}/cargo-target"
