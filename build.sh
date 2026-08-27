@@ -147,7 +147,7 @@ for line in "${SELECTED[@]}"; do
     cur_sha="$(git -C "$srcdir" rev-parse HEAD 2>/dev/null || echo "")"
     cur_short="${cur_sha:0:12}"
     # Find actual ostree ref for this app (flatpak uses app/$id/$ARCH, but ostree lists as app/$id/$ARCH/$ARCH)
-    actual_ref="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1)"
+    actual_ref="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1 || true)"
     if [[ -z "$actual_ref" ]]; then
         actual_ref="app/$id/$ARCH"
     fi
@@ -174,7 +174,7 @@ for line in "${SELECTED[@]}"; do
     # (app's own version from meson/Cargo/metainfo stays semantic: 1.3.2 etc.)
     if [[ -n "$cur_sha" ]]; then
         # Re-detect actual ref after build-export (it now exists)
-        actual_ref_after="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1)"
+        actual_ref_after="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1 || true)"
         if [[ -z "$actual_ref_after" ]]; then
             actual_ref_after="app/$id/$ARCH"
         fi
