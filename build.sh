@@ -136,13 +136,27 @@ prepare_source() {
     echo "$dir"
 }
 
-# --- Build loop ---
+# --- Build loop (version = git commit, skip if already built) ---
 for line in "${SELECTED[@]}"; do
     IFS=$'\t' read -r name id src ref manifest <<< "$line"
     echo "=== Building $name ($id) ==="
     srcdir="$(prepare_source "$name" "$src" "$ref")"
     manifest_path="$srcdir/$manifest"
     [[ -f "$manifest_path" ]] || { echo "Error: manifest not found at $manifest_path" >&2; exit 1; }
+
+    cur_sha="$(git -C "$srcdir" rev-parse HEAD 2>/dev/null || echo "")"
+    cur_short="${cur_sha:0:12}"
+    if [[ -n "$cur_sha" && -d "$REPO_DIR/refs/heads/app/$id/$ARCH" ]]; then
+        built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=version "app/$id/$ARCH" 2>/dev/null | tr -d "'\"" || echo "")"
+        # also check xa.version for older builds
+        if [[ -z "$built_ver" ]]; then
+            built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=xa.version "app/$id/$ARCH" 2>/dev/null | tr -d "'\"" || echo "")"
+        fi
+        if [[ "$built_ver" == "$cur_sha" || "$built_ver" == "$cur_short" ]]; then
+            echo "=== Skipping $name ($id) - $cur_sha already in repo (version=$built_ver) ==="
+            continue
+        fi
+    fi
 
     build_dir="$CACHE_DIR/build-$name"
     rm -rf "$build_dir"
@@ -151,6 +165,23 @@ for line in "${SELECTED[@]}"; do
     EXPORT_ARGS=()
     [[ "$want_sign" == "yes" ]] && EXPORT_ARGS+=(--gpg-sign="$GPG_KEYID")
     flatpak build-export "${EXPORT_ARGS[@]}" "$REPO_DIR" "$build_dir" "$ARCH"
+    # Tag the OSTree commit with git SHA so `flatpak remote-ls --columns=version` shows it
+    # (app's own version from meson/Cargo/metainfo stays semantic: 1.3.2 etc.)
+    if [[ -n "$cur_sha" ]]; then
+        # Create a new commit with same tree but version metadata = git SHA
+        # Use ostree commit --branch to overlay version; keep original timestamp
+        ostree --repo="$REPO_DIR" commit \
+            --branch="app/$id/$ARCH" \
+            --add-metadata-string="version=$cur_sha" \
+            --add-metadata-string="xa.version=$cur_sha" \
+            --add-metadata-string="xa.git-commit=$cur_sha" \
+            --tree="ref=app/$id/$ARCH" \
+            --timestamp="$(date --iso-8601=seconds)" >/dev/null 2>&1 || true
+        # Re-sign the version bump if repo is signed (ostree commit above is unsigned)
+        if [[ "$want_sign" == "yes" ]]; then
+            ostree --repo="$REPO_DIR" gpg-sign "app/$id/$ARCH" "$GPG_KEYID" 2>/dev/null || true
+        fi
+    fi
     rm -rf "$build_dir"
 done
 
