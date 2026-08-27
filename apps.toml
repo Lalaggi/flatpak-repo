@@ -19,31 +19,31 @@ base_url = "https://flatpak.lalaggi.xyz"
 # To add an app, copy a block below and fill in the four fields.
 
 [apps.semitone]
-id = "com.github.lalaggi.semitone"
+id = "xyz.lalaggi.semitone"
 git = "https://gitlab.com/Lalaggi/semitone.git"
 ref = "master"
-manifest = "pkgs/flatpak/com.github.lalaggi.semitone.json"
+manifest = "pkgs/flatpak/xyz.lalaggi.semitone.json"
 
 [apps.velox]
-id = "com.github.lalaggi.velox"
+id = "xyz.lalaggi.velox"
 git = "https://gitlab.com/Lalaggi/velox.git"
 ref = "main"
-manifest = "pkgs/flatpak/com.github.lalaggi.velox.json"
+manifest = "pkgs/flatpak/xyz.lalaggi.velox.json"
 
 [apps.ariagui]
-id = "com.github.lalaggi.ariagui"
+id = "xyz.lalaggi.ariagui"
 git = "https://gitlab.com/Lalaggi/ariagui.git"
 ref = "main"
-manifest = "pkgs/flatpak/com.github.lalaggi.ariagui.json"
+manifest = "pkgs/flatpak/xyz.lalaggi.ariagui.json"
 
 [apps.streamline]
-id = "com.github.lalaggi.streamline"
+id = "xyz.lalaggi.streamline"
 git = "https://gitlab.com/Lalaggi/Streamline.git"
 ref = "main"
-manifest = "pkgs/flatpak/com.github.lalaggi.streamline.json"
+manifest = "pkgs/flatpak/xyz.lalaggi.streamline.json"
 
 [apps.wayclicker]
-id = "com.github.lalaggi.wayclicker"
+id = "xyz.lalaggi.wayclicker"
 git = "https://gitlab.com/Lalaggi/WayClicker.git"
 ref = "main"
-manifest = "pkgs/flatpak/com.github.lalaggi.wayclicker.json"
+manifest = "pkgs/flatpak/xyz.lalaggi.wayclicker.json"

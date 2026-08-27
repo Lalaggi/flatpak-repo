@@ -75,7 +75,7 @@ The `pages` branch is served by Codeberg Pages (uptime is hit-and-miss, so R2 is
 ```bash
 flatpak remote-add --if-not-exists lalaggi-flatpak \
   https://flatpak.lalaggi.xyz/lalaggi-flatpak.flatpakrepo
-flatpak install lalaggi-flatpak com.github.lalaggi.velox
+flatpak install lalaggi-flatpak xyz.lalaggi.velox
 ```
 
 If the repo is unsigned, add `--no-gpg-check` to `remote-add`.
