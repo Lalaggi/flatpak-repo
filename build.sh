@@ -328,4 +328,3 @@ for line in "${SELECTED[@]}"; do
 done
 echo ""
 echo "Publish it with: ./publish.sh r2   (or: ./publish.sh codeberg)"
-# trivial cache test 1787830521
