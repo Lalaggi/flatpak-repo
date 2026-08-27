@@ -146,13 +146,17 @@ for line in "${SELECTED[@]}"; do
 
     cur_sha="$(git -C "$srcdir" rev-parse HEAD 2>/dev/null || echo "")"
     cur_short="${cur_sha:0:12}"
-    if [[ -n "$cur_sha" && -d "$REPO_DIR/refs/heads/app/$id/$ARCH" ]]; then
-        built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=version "app/$id/$ARCH" 2>/dev/null | tr -d "'\"" || echo "")"
-        # also check xa.version for older builds
+    # Find actual ostree ref for this app (flatpak uses app/$id/$ARCH, but ostree lists as app/$id/$ARCH/$ARCH)
+    actual_ref="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1)"
+    if [[ -z "$actual_ref" ]]; then
+        actual_ref="app/$id/$ARCH"
+    fi
+    if [[ -n "$cur_sha" ]]; then
+        built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=version "$actual_ref" 2>/dev/null | tr -d "'\"" || echo "")"
         if [[ -z "$built_ver" ]]; then
-            built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=xa.version "app/$id/$ARCH" 2>/dev/null | tr -d "'\"" || echo "")"
+            built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=xa.version "$actual_ref" 2>/dev/null | tr -d "'\"" || echo "")"
         fi
-        if [[ "$built_ver" == "$cur_sha" || "$built_ver" == "$cur_short" ]]; then
+        if [[ -n "$built_ver" && ( "$built_ver" == "$cur_sha" || "$built_ver" == "$cur_short" ) ]]; then
             echo "=== Skipping $name ($id) - $cur_sha already in repo (version=$built_ver) ==="
             continue
         fi
@@ -160,9 +164,8 @@ for line in "${SELECTED[@]}"; do
 
     build_dir="$CACHE_DIR/build-$name"
     rm -rf "$build_dir"
-    mkdir -p "$CACHE_DIR/ccache"
     flatpak-builder --force-clean --user --install-deps-from=flathub --disable-rofiles-fuse \
-        --ccache --ccache-dir="$CACHE_DIR/ccache" \
+        --ccache \
         --arch="$ARCH" "$build_dir" "$manifest_path"
     EXPORT_ARGS=()
     [[ "$want_sign" == "yes" ]] && EXPORT_ARGS+=(--gpg-sign="$GPG_KEYID")
@@ -170,18 +173,20 @@ for line in "${SELECTED[@]}"; do
     # Tag the OSTree commit with git SHA so `flatpak remote-ls --columns=version` shows it
     # (app's own version from meson/Cargo/metainfo stays semantic: 1.3.2 etc.)
     if [[ -n "$cur_sha" ]]; then
-        # Create a new commit with same tree but version metadata = git SHA
-        # Use ostree commit --branch to overlay version; keep original timestamp
+        # Re-detect actual ref after build-export (it now exists)
+        actual_ref_after="$(ostree --repo="$REPO_DIR" refs 2>/dev/null | grep -E "^app/$id/" | head -1)"
+        if [[ -z "$actual_ref_after" ]]; then
+            actual_ref_after="app/$id/$ARCH"
+        fi
         ostree --repo="$REPO_DIR" commit \
-            --branch="app/$id/$ARCH" \
+            --branch="$actual_ref_after" \
             --add-metadata-string="version=$cur_sha" \
             --add-metadata-string="xa.version=$cur_sha" \
             --add-metadata-string="xa.git-commit=$cur_sha" \
-            --tree="ref=app/$id/$ARCH" \
+            --tree="ref=$actual_ref_after" \
             --timestamp="$(date --iso-8601=seconds)" >/dev/null 2>&1 || true
-        # Re-sign the version bump if repo is signed (ostree commit above is unsigned)
         if [[ "$want_sign" == "yes" ]]; then
-            ostree --repo="$REPO_DIR" gpg-sign "app/$id/$ARCH" "$GPG_KEYID" 2>/dev/null || true
+            ostree --repo="$REPO_DIR" gpg-sign "$actual_ref_after" "$GPG_KEYID" 2>/dev/null || true
         fi
     fi
     rm -rf "$build_dir"
