@@ -27,9 +27,12 @@ workflow:
 
 variables:
   ARCH: x86_64
-  # Persistent cache dirs — all live inside $CI_PROJECT_DIR so they are cached.
-  # For the local podman runner cache is local FS (no S3 upload), so caching
-  # flatpak-data (SDK, ~2 GB / 300k files) IS faster than re-downloading.
+  # Persistent dirs — flatpak SDK is on a host-mounted volume (not in
+  # GitLab cache) because it is 300k files / ~2GB and tar would be slower
+  # than re-pulling. Runner mounts:
+  #   /home/elilovescomputers/flatpak-data-cache -> $CI_PROJECT_DIR/flatpak-data
+  #   /home/elilovescomputers/flatpak-cache-cache -> $CI_PROJECT_DIR/flatpak-cache
+  # See ~/.gitlab-runner/config.toml volumes for local-podman-flatpak-repo.
   XDG_DATA_HOME: "${CI_PROJECT_DIR}/flatpak-data"
   XDG_CACHE_HOME: "${CI_PROJECT_DIR}/flatpak-cache"
   CCACHE_DIR: "${CI_PROJECT_DIR}/ccache"
@@ -42,6 +45,7 @@ variables:
 
 # Default cache — keyed per SDK version + arch. Fallback to generic key so
 # a new SDK still reuses old app clones / ccache / cargo.
+# Note: flatpak-data / flatpak-cache are NOT in cache (host volume instead).
 cache:
   key: "${CI_PROJECT_PATH}-${ARCH}-sdk50"
   fallback_keys:
@@ -49,8 +53,6 @@ cache:
     - "${CI_PROJECT_PATH}"
   paths:
     - .cache/                 # app git clones (prepare_source)
-    - flatpak-cache/          # flatpak's $XDG_CACHE_HOME (ostree metadata cache)
-    - flatpak-data/           # $XDG_DATA_HOME — SDK + runtimes (the big win, local runner only)
     - .flatpak-builder/       # flatpak-builder downloads + per-app build cache (aria2 tarball etc.)
     - ccache/                 # ccache for C/C++ (aria2, semitone Vala/C)
     - cargo-home/             # cargo registry + git (rust: streamline, wayclicker)

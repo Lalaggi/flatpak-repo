@@ -157,18 +157,13 @@ prepare_source() {
 # and return the patched path. Also strip the deprecated per-module "ccache"
 # key that triggers the warning "Unknown property ccache for type BuilderOptions".
 patch_manifest() {
-    local src_manifest="$1" name="$2" out patched=0
-    out="$CACHE_DIR/manifest-$name.json"
-    # Use python to safely rewrite CARGO_HOME and remove ccache keys.
-    # The patched manifest stays in $CACHE_DIR but we must fix relative
-    # `path: ../../` sources — those are relative to the manifest's directory.
-    # We resolve them to absolute $srcdir/base so flatpak-builder still finds them.
+    local src_manifest="$1" name="$2" out
+    # Keep patched manifest next to the original so relative includes (e.g.
+    # "python3-yt-dlp.json") and dir sources ("../../") stay valid.
+    out="$(dirname "$src_manifest")/.patched-$name.json"
     python3 - "$src_manifest" "$out" "$CARGO_HOME" "$name" <<'PY'
 import json, sys, os
 src, dst, cargo_home, name = sys.argv[1:5]
-srcdir = os.path.dirname(os.path.dirname(os.path.dirname(src)))  # pkgs/flatpak -> srcdir
-# Actually src = /.../.cache/<name>/pkgs/flatpak/<id>.json, parent x3 = .cache/<name>
-# We'll compute srcdir from known layout: manifest lives at $srcdir/$rel_manifest
 with open(src) as f:
     data = json.load(f)
 patched = False
@@ -178,12 +173,7 @@ for m in data.get("modules", []):
         if bo and "ccache" in bo:
             bo.pop("ccache", None)
             patched = True
-        sources = m.get("sources", [])
-        for s in sources:
-            if isinstance(s, dict) and s.get("type") == "dir" and s.get("path") == "../../":
-                # Make absolute so patched manifest in $CACHE_DIR still works
-                s["path"] = srcdir
-                patched = True
+# Keep dir sources as-is (patched file lives next to original, so "../../" still works).
 if cargo_home and name in ("streamline", "wayclicker"):
     for m in data.get("modules", []):
         if isinstance(m, dict) and m.get("name") == name:
@@ -204,15 +194,14 @@ if patched:
     with open(dst, "w") as out:
         json.dump(data, out, indent=4)
 else:
-    # No changes — let caller use original manifest
-    os.remove(dst) if os.path.exists(dst) else None
+    if os.path.exists(dst):
+        os.remove(dst)
     sys.exit(2)
 PY
     rc=$?
     if [[ $rc -eq 0 && -f "$out" ]]; then
         echo "$out"
     else
-        # No patch needed — use original
         echo "$src_manifest"
     fi
 }
