@@ -49,7 +49,7 @@ variables:
 # a new SDK still reuses old app clones / ccache / cargo.
 # Note: flatpak-data / flatpak-cache are NOT in cache (host volume instead).
 cache:
-  key: "${CI_PROJECT_PATH}-${ARCH}-sdk50"
+  key: "${CI_PROJECT_PATH}-${ARCH}-sdk51"
   fallback_keys:
     - "${CI_PROJECT_PATH}-${ARCH}"
     - "${CI_PROJECT_PATH}"
