@@ -265,8 +265,27 @@ for line in "${SELECTED[@]}"; do
         if [[ -z "$actual_ref_after" ]]; then
             actual_ref_after="app/$id/$ARCH"
         fi
+        # Preserve flatpak metadata (xa.metadata etc.) when adding version.
+        # Without --keep-metadata the new commit loses xa.metadata and flatpak
+        # validation fails with "Commit metadata ... not matching expected metadata".
+        parent="$(ostree --repo="$REPO_DIR" rev-parse "$actual_ref_after" 2>/dev/null || echo "")"
+        keep_args=()
+        if [[ -n "$parent" ]]; then
+            while IFS= read -r key; do
+                [[ -z "$key" ]] && continue
+                case "$key" in
+                    version|xa.version|xa.git-commit) continue ;;
+                    *) keep_args+=(--keep-metadata="$key") ;;
+                esac
+            done < <(ostree --repo="$REPO_DIR" show --list-metadata-keys "$parent" 2>/dev/null | tr -d '\r' || true)
+        fi
+        # Fallback to explicit keeps if parent has no keys (e.g. first build)
+        if [[ ${#keep_args[@]} -eq 0 ]]; then
+            keep_args=(--keep-metadata=xa.metadata --keep-metadata=xa.download-size --keep-metadata=xa.installed-size --keep-metadata=ostree.ref-binding --keep-metadata=xa.ref --keep-metadata=ostree.collection-binding)
+        fi
         ostree --repo="$REPO_DIR" commit \
             --branch="$actual_ref_after" \
+            "${keep_args[@]}" \
             --add-metadata-string="version=$cur_sha" \
             --add-metadata-string="xa.version=$cur_sha" \
             --add-metadata-string="xa.git-commit=$cur_sha" \
