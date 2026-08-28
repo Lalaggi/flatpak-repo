@@ -59,7 +59,6 @@ cache:
     - ccache/                 # ccache for C/C++ (aria2, semitone Vala/C)
     - cargo-home/             # cargo registry + git (rust: streamline, wayclicker)
     - pip-cache/              # pip wheels (velox / yt-dlp)
-    - repo/                   # OSTree repo itself — enables skip-if-unchanged in build.sh
     - apt-cache/              # apt archives (avoids re-downloading .deb each job)
   # Keep cache even if job fails — next run still benefits.
   when: always
