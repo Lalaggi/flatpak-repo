@@ -237,8 +237,15 @@ for line in "${SELECTED[@]}"; do
             built_ver="$(ostree --repo="$REPO_DIR" show --print-metadata-key=xa.version "$actual_ref" 2>/dev/null | tr -d "'\"" || echo "")"
         fi
         if [[ -n "$built_ver" && ( "$built_ver" == "$cur_sha" || "$built_ver" == "$cur_short" ) ]]; then
-            echo "=== Skipping $name ($id) - $cur_sha already in repo (version=$built_ver) ==="
-            continue
+            # Also verify the commit has valid flatpak metadata; buggy commits from
+            # the previous --tree handling lost xa.metadata and will fail validation.
+            has_xa_meta="$(ostree --repo="$REPO_DIR" show --list-metadata-keys "$actual_ref" 2>/dev/null | grep -c "^xa.metadata$" || true)"
+            if [[ "$has_xa_meta" -gt 0 ]]; then
+                echo "=== Skipping $name ($id) - $cur_sha already in repo (version=$built_ver) ==="
+                continue
+            else
+                echo "=== Not skipping $name ($id) - $cur_sha version matches but xa.metadata missing (buggy commit), rebuilding ==="
+            fi
         fi
     fi
 
