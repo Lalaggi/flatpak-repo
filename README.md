@@ -130,4 +130,4 @@ https://gitlab.com/Lalaggi/flatpak-repo/-/issues
 
 ## License
 
-GPL-3.0 — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The build scripts and repository metadata are MIT; each packaged application retains its own license.
