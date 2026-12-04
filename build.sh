@@ -299,7 +299,7 @@ for line in "${SELECTED[@]}"; do
             --tree="ref=$actual_ref_after" \
             --timestamp="$(date --iso-8601=seconds)" >/dev/null 2>&1 || true
         if [[ "$want_sign" == "yes" ]]; then
-            ostree --repo="$REPO_DIR" gpg-sign "$actual_ref_after" "$GPG_KEYID" 2>/dev/null || true
+            ostree --repo="$REPO_DIR" gpg-sign "$actual_ref_after" "$GPG_KEYID"
         fi
     fi
     rm -rf "$build_dir"
@@ -312,6 +312,38 @@ UPDATE_ARGS=()
 [[ "$DELTA" == "yes" ]] && UPDATE_ARGS+=(--generate-static-deltas)
 [[ "$PRUNE" == "yes" ]] && UPDATE_ARGS+=(--prune)
 flatpak build-update-repo "${UPDATE_ARGS[@]}" "$REPO_DIR"
+
+# build-update-repo only guarantees the summary is signed. Cached refs (notably
+# appstream2) can be carried over unsigned, and flatpak then fails on the client
+# with "GPG verification enabled, but no signatures found". Re-sign every ref
+# explicitly and verify before the artifact is published.
+if [[ "$want_sign" == "yes" ]]; then
+    keyid_short="${GPG_KEYID: -16}"
+    echo "=== Signing all refs with $GPG_KEYID ==="
+    while IFS= read -r ref; do
+        [[ -z "$ref" ]] && continue
+        if ostree --repo="$REPO_DIR" show "$ref" 2>/dev/null | grep -q "key ID ${keyid_short}"; then
+            echo "  already signed: $ref"
+        else
+            echo "  signing: $ref"
+            ostree --repo="$REPO_DIR" gpg-sign "$ref" "$GPG_KEYID"
+        fi
+    done < <(ostree --repo="$REPO_DIR" refs)
+
+    echo "=== Verifying GPG signatures ==="
+    missing=0
+    while IFS= read -r ref; do
+        [[ -z "$ref" ]] && continue
+        if ! ostree --repo="$REPO_DIR" show "$ref" 2>/dev/null | grep -q "key ID ${keyid_short}"; then
+            echo "Error: $ref is not signed with $GPG_KEYID" >&2
+            missing=1
+        fi
+    done < <(ostree --repo="$REPO_DIR" refs)
+    if [[ "$missing" -ne 0 ]]; then
+        echo "Error: one or more refs are unsigned; refusing to publish." >&2
+        exit 1
+    fi
+fi
 
 # --- Generate the install file ---
 URL="${REPO_URL:-$BASE_URL}"
